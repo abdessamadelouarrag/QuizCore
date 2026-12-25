@@ -1,18 +1,25 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { QuizzesService } from './quizzes.service.js';
-
-describe('QuizzesService', () => {
-  let service: QuizzesService;
-
-  beforeEach(async () => {
-    const module: TestingModule = await Test.createTestingModule({
-      providers: [QuizzesService],
-    }).compile();
-
-    service = module.get<QuizzesService>(QuizzesService);
-  });
-
-  it('should be defined', () => {
-    expect(service).toBeDefined();
-  });
+import { QuestionType } from './schemas/question.schema.js';
+import { validateQuestion } from './validate-question.js';
+const question = { statement: 'Choisir', type: QuestionType.SINGLE, points: 2 };
+it('rejects repeated options ignoring spaces and case', () => {
+  expect(() =>
+    validateQuestion({
+      ...question,
+      options: [
+        { text: 'A', isCorrect: true },
+        { text: ' a ', isCorrect: false },
+      ],
+    }),
+  ).toThrow('distinct');
+});
+it('rejects two correct choices in a single question', () => {
+  expect(() =>
+    validateQuestion({
+      ...question,
+      options: [
+        { text: 'A', isCorrect: true },
+        { text: 'B', isCorrect: true },
+      ],
+    }),
+  ).toThrow('exactly one');
 });

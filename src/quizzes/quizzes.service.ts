@@ -1,3 +1,4 @@
+import { validateQuestion } from './validate-question.js';
 import {
   BadRequestException,
   ForbiddenException,
@@ -65,7 +66,7 @@ export class QuizzesService {
     this.requireTeacher(role);
     const quiz = await this.findOwned(formateurId, quizId);
     this.requireDraft(quiz);
-    if (Object.keys(dto).length === 0)
+    if (dto.title === undefined && dto.description === undefined)
       throw new BadRequestException('Provide at least one field');
     const updates: UpdateQuizDto = {};
     if (dto.title !== undefined) updates.title = dto.title;
@@ -74,7 +75,7 @@ export class QuizzesService {
       .findByIdAndUpdate(
         quizId,
         { $set: updates },
-        { new: true, runValidators: true },
+        { returnDocument: 'after', runValidators: true },
       )
       .exec();
     if (!updated) throw new NotFoundException('Quiz not found');
@@ -90,8 +91,13 @@ export class QuizzesService {
       throw new BadRequestException(
         'Add at least one valid question before publishing',
       );
+    questions.forEach(validateQuestion);
     return this.quizModel
-      .findByIdAndUpdate(quizId, { status: QuizStatus.PUBLIE }, { new: true })
+      .findByIdAndUpdate(
+        quizId,
+        { status: QuizStatus.PUBLIE },
+        { returnDocument: 'after' },
+      )
       .exec();
   }
 
@@ -101,7 +107,11 @@ export class QuizzesService {
     if (quiz.status !== QuizStatus.PUBLIE)
       throw new BadRequestException('Only a published quiz can be closed');
     return this.quizModel
-      .findByIdAndUpdate(quizId, { status: QuizStatus.CLOTURE }, { new: true })
+      .findByIdAndUpdate(
+        quizId,
+        { status: QuizStatus.CLOTURE },
+        { returnDocument: 'after' },
+      )
       .exec();
   }
 
@@ -120,22 +130,18 @@ export class QuizzesService {
     if (!quiz) throw new NotFoundException('Quiz not found');
     let isOwner = false;
     if (role === Role.FORMATEUR) {
-      isOwner = quiz.formateur.toString() === userId;
+      isOwner = quiz.formateur === userId;
       if (!isOwner) throw new NotFoundException('Quiz not found');
     } else if (role === Role.APPRENANT) {
       if (quiz.status !== QuizStatus.PUBLIE)
         throw new NotFoundException('Quiz not found');
-      await this.classesService.findOne(
-        userId,
-        role,
-        quiz.classroom.toString(),
-      );
+      await this.classesService.findOne(userId, role, quiz.classroom);
     } else {
       throw new ForbiddenException('Role is not allowed');
     }
     const questions = await this.questionModel
       .find({ quiz: quiz._id })
-      .sort({ createdAt: 1 })
+      .sort({ createdAt: 1, _id: 1 })
       .lean()
       .exec();
     const questionViews = isOwner

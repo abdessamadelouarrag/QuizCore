@@ -2,40 +2,42 @@ import { Type } from 'class-transformer';
 import {
   IsArray,
   IsEnum,
-  IsNotEmpty,
+  Matches,
   IsNumber,
-  IsOptional,
+  ValidateIf,
   IsString,
   MaxLength,
   Min,
   ValidateNested,
+  IsObject,
 } from 'class-validator';
 import { QuestionType } from '../schemas/question.schema.js';
 import { QuestionOptionDto } from './create-question.dto.js';
 
 export class UpdateQuestionDto {
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsString()
-  @IsNotEmpty()
+  @Matches(/\S/)
   @MaxLength(2000)
   statement?: string;
 
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsEnum(QuestionType)
   type?: QuestionType;
 
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsNumber()
   @Min(0.01)
   points?: number;
 
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsArray()
+  @IsObject({ each: true })
   @ValidateNested({ each: true })
   @Type(() => QuestionOptionDto)
   options?: QuestionOptionDto[];
 
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsString()
   @MaxLength(2000)
   gradingInstructions?: string;

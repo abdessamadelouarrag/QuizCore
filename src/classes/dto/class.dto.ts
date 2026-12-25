@@ -1,25 +1,25 @@
-import { IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import { Matches, ValidateIf, IsString, MaxLength } from 'class-validator';
 
 export class CreateClassDto {
   @IsString()
-  @IsNotEmpty()
+  @Matches(/\S/)
   @MaxLength(100)
   name: string;
 
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsString()
   @MaxLength(500)
   description?: string;
 }
 
 export class UpdateClassDto {
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsString()
-  @IsNotEmpty()
+  @Matches(/\S/)
   @MaxLength(100)
   name?: string;
 
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsString()
   @MaxLength(500)
   description?: string;

@@ -1,18 +1,12 @@
-import { Test, TestingModule } from '@nestjs/testing';
 import { ClassesController } from './classes.controller.js';
-
-describe('ClassesController', () => {
-  let controller: ClassesController;
-
-  beforeEach(async () => {
-    const module: TestingModule = await Test.createTestingModule({
-      controllers: [ClassesController],
-    }).compile();
-
-    controller = module.get<ClassesController>(ClassesController);
-  });
-
-  it('should be defined', () => {
-    expect(controller).toBeDefined();
-  });
+import type { ClassesService } from './classes.service.js';
+import type { AuthenticatedRequest } from '../auth/guards/jwt-auth.guard.js';
+it('lists classrooms using the signed identity', async () => {
+  const findMine = vi.fn();
+  await new ClassesController({
+    findMine,
+  } as unknown as ClassesService).findMine({
+    user: { sub: '123', role: 'Apprenant' },
+  } as AuthenticatedRequest);
+  expect(findMine).toHaveBeenCalledWith('123', 'Apprenant');
 });

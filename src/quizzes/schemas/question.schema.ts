@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
+import { HydratedDocument, Types, Schema as MongoSchema } from 'mongoose';
 
 export enum QuestionType {
   SINGLE = 'single',
@@ -23,7 +23,12 @@ export const QuestionOptionSchema =
 
 @Schema({ timestamps: true })
 export class Question {
-  @Prop({ type: Types.ObjectId, ref: 'Quiz', required: true, index: true })
+  @Prop({
+    type: MongoSchema.Types.ObjectId,
+    ref: 'Quiz',
+    required: true,
+    index: true,
+  })
   quiz: Types.ObjectId;
 
   @Prop({ required: true, trim: true })

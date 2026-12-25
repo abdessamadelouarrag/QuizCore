@@ -1,6 +1,6 @@
 import {
   IsNumber,
-  IsOptional,
+  ValidateIf,
   IsString,
   MaxLength,
   Min,
@@ -11,7 +11,7 @@ export class GradeAnswerDto {
   @Min(0)
   score: number;
 
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsString()
   @MaxLength(2000)
   comment?: string;

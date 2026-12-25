@@ -1,13 +1,13 @@
-import { MaxLength, IsNotEmpty, IsString, IsOptional } from 'class-validator';
+import { MaxLength, Matches, IsString, ValidateIf } from 'class-validator';
 
 export class CreateQuizDto {
   @MaxLength(150)
-  @IsNotEmpty()
+  @Matches(/\S/)
   @IsString()
   title: string;
 
   @MaxLength(1000)
   @IsString()
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   description?: string;
 }

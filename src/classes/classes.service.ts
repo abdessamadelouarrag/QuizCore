@@ -36,6 +36,7 @@ export class ClassesService {
     if (role === Role.APPRENANT) {
       return this.classModel
         .find({ members: new Types.ObjectId(userId) })
+        .select('-members')
         .exec();
     }
     throw new ForbiddenException('Unknown role');
@@ -50,10 +51,10 @@ export class ClassesService {
       role === Role.FORMATEUR
         ? { _id: id, formateur: userId }
         : { _id: id, members: new Types.ObjectId(userId) };
-    const classroom = await this.classModel
-      .findOne(filter)
-      .populate('members', 'name email')
-      .exec();
+    const query = this.classModel.findOne(filter);
+    if (role === Role.FORMATEUR) query.populate('members', 'name email');
+    else query.select('-members');
+    const classroom = await query.exec();
     if (!classroom) throw new NotFoundException('Class not found');
     return classroom;
   }
@@ -61,11 +62,11 @@ export class ClassesService {
   async update(userId: string, role: string, id: string, dto: UpdateClassDto) {
     this.requireTeacher(role);
     this.validateId(id);
-    if (Object.keys(dto).length === 0)
+    if (dto.name === undefined && dto.description === undefined)
       throw new BadRequestException('Provide at least one field');
     const classroom = await this.classModel
       .findOneAndUpdate({ _id: id, formateur: userId }, dto, {
-        new: true,
+        returnDocument: 'after',
         runValidators: true,
       })
       .exec();

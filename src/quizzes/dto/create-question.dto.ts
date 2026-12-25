@@ -3,19 +3,20 @@ import {
   IsArray,
   IsBoolean,
   IsEnum,
-  IsNotEmpty,
+  Matches,
   IsNumber,
-  IsOptional,
+  ValidateIf,
   IsString,
   MaxLength,
   Min,
   ValidateNested,
+  IsObject,
 } from 'class-validator';
 import { QuestionType } from '../schemas/question.schema.js';
 
 export class QuestionOptionDto {
   @IsString()
-  @IsNotEmpty()
+  @Matches(/\S/)
   @MaxLength(300)
   text: string;
 
@@ -25,7 +26,7 @@ export class QuestionOptionDto {
 
 export class CreateQuestionDto {
   @IsString()
-  @IsNotEmpty()
+  @Matches(/\S/)
   @MaxLength(2000)
   statement: string;
 
@@ -36,13 +37,14 @@ export class CreateQuestionDto {
   @Min(0.01)
   points: number;
 
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsArray()
+  @IsObject({ each: true })
   @ValidateNested({ each: true })
   @Type(() => QuestionOptionDto)
   options?: QuestionOptionDto[];
 
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsString()
   @MaxLength(2000)
   gradingInstructions?: string;

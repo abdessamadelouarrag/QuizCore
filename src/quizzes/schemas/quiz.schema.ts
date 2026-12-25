@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
+import { HydratedDocument } from 'mongoose';
 import { QuizStatus } from '../enum/status.enum.js';
 
 export type QuizDocument = HydratedDocument<Quiz>;
@@ -12,11 +12,11 @@ export class Quiz {
   @Prop({ trim: true })
   description?: string;
 
-  @Prop({ type: Types.ObjectId, ref: 'Classroom', required: true })
-  classroom: Types.ObjectId;
+  @Prop({ type: String, ref: 'Classroom', required: true })
+  classroom: string;
 
-  @Prop({ type: Types.ObjectId, ref: 'User', required: true })
-  formateur: Types.ObjectId;
+  @Prop({ type: String, ref: 'User', required: true })
+  formateur: string;
 
   @Prop({
     type: String,

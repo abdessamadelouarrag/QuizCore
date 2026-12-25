@@ -108,7 +108,7 @@ export class InvitationsService {
           status: InvitationStatus.PENDING,
         },
         { $set: { status } },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .exec();
     if (!invitation)

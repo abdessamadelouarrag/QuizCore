@@ -1,3 +1,4 @@
+import { validateQuestion } from './validate-question.js';
 import {
   BadRequestException,
   ForbiddenException,
@@ -28,7 +29,7 @@ export class QuestionsService {
   ) {
     this.requireTeacher(role);
     const quiz = await this.findDraftOwned(userId, quizId);
-    this.validateQuestion(dto);
+    validateQuestion(dto);
     return this.questionModel.create({
       quiz: quiz._id,
       statement: dto.statement.trim(),
@@ -45,7 +46,7 @@ export class QuestionsService {
     const quiz = await this.findOwnedQuiz(userId, quizId);
     return this.questionModel
       .find({ quiz: quiz._id })
-      .sort({ createdAt: 1 })
+      .sort({ createdAt: 1, _id: 1 })
       .exec();
   }
 
@@ -60,21 +61,30 @@ export class QuestionsService {
     const quiz = await this.findDraftOwned(userId, quizId);
     if (!isValidObjectId(questionId))
       throw new NotFoundException('Question not found');
+    if (!Object.values(dto).some((value) => value !== undefined))
+      throw new BadRequestException('Provide at least one field');
     const existing = await this.questionModel
       .findOne({ _id: questionId, quiz: quiz._id })
       .exec();
     if (!existing) throw new NotFoundException('Question not found');
+    const type = dto.type ?? existing.type;
     const merged = {
       statement: dto.statement ?? existing.statement,
-      type: dto.type ?? existing.type,
+      type,
       points: dto.points ?? existing.points,
-      options: dto.options ?? existing.options,
+      options:
+        dto.options ?? (type === QuestionType.EXPLAIN ? [] : existing.options),
       gradingInstructions:
-        dto.gradingInstructions ?? existing.gradingInstructions,
+        type === QuestionType.EXPLAIN
+          ? (dto.gradingInstructions ?? existing.gradingInstructions)
+          : null,
     };
-    this.validateQuestion(merged);
+    validateQuestion(merged);
     return this.questionModel
-      .findByIdAndUpdate(questionId, merged, { new: true, runValidators: true })
+      .findByIdAndUpdate(questionId, merged, {
+        returnDocument: 'after',
+        runValidators: true,
+      })
       .exec();
   }
 
@@ -86,6 +96,8 @@ export class QuestionsService {
   ) {
     this.requireTeacher(role);
     const quiz = await this.findDraftOwned(userId, quizId);
+    if (!isValidObjectId(questionId))
+      throw new NotFoundException('Question not found');
     const result = await this.questionModel
       .deleteOne({ _id: questionId, quiz: quiz._id })
       .exec();
@@ -108,33 +120,6 @@ export class QuestionsService {
       .exec();
     if (!quiz) throw new NotFoundException('Quiz not found');
     return quiz;
-  }
-
-  private validateQuestion(question: {
-    type: QuestionType;
-    options?: ReadonlyArray<{ text: string; isCorrect: boolean }>;
-  }) {
-    const options = question.options ?? [];
-    if (question.type === QuestionType.EXPLAIN) {
-      if (options.length > 0)
-        throw new BadRequestException('Explain questions cannot have options');
-      return;
-    }
-    if (options.length < 2)
-      throw new BadRequestException('QCM requires at least two options');
-    const labels = options.map((option) =>
-      option.text.trim().toLocaleLowerCase(),
-    );
-    if (new Set(labels).size !== labels.length)
-      throw new BadRequestException('QCM options must be distinct');
-    const correctCount = options.filter((option) => option.isCorrect).length;
-    if (correctCount === 0)
-      throw new BadRequestException('QCM requires at least one correct option');
-    if (question.type === QuestionType.SINGLE && correctCount !== 1) {
-      throw new BadRequestException(
-        'Single-choice QCM must have exactly one correct option',
-      );
-    }
   }
 
   private requireTeacher(role: string) {
