@@ -1,18 +1,10 @@
-import { Test, TestingModule } from '@nestjs/testing';
 import { AuthController } from './auth.controller.js';
-
-describe('AuthController', () => {
-  let controller: AuthController;
-
-  beforeEach(async () => {
-    const module: TestingModule = await Test.createTestingModule({
-      controllers: [AuthController],
-    }).compile();
-
-    controller = module.get<AuthController>(AuthController);
-  });
-
-  it('should be defined', () => {
-    expect(controller).toBeDefined();
-  });
+import type { AuthService } from './auth.service.js';
+import type { AuthenticatedRequest } from './guards/jwt-auth.guard.js';
+it('uses the JWT subject for /me', async () => {
+  const me = vi.fn();
+  await new AuthController({ me } as unknown as AuthService).me({
+    user: { sub: '123' },
+  } as AuthenticatedRequest);
+  expect(me).toHaveBeenCalledWith('123');
 });

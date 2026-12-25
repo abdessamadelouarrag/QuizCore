@@ -11,10 +11,11 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (configService: ConfigService) => ({
-        secret: configService.getOrThrow<string>('JWT_SECRET'),
-        signOptions: { expiresIn: '1d' },
-      }),
+      useFactory: (configService: ConfigService) => {
+        const secret = configService.getOrThrow<string>('JWT_SECRET').trim();
+        if (!secret) throw new Error('Set JWT_SECRET in .env');
+        return { secret, signOptions: { expiresIn: '1d' } };
+      },
     }),
   ],
   providers: [AuthService],
