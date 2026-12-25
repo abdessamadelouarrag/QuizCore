@@ -1,4 +1,5 @@
 import { validateQuestion } from './validate-question.js';
+import type { CreateQuestionDto } from './dto/create-question.dto.js';
 import {
   BadRequestException,
   ForbiddenException,
@@ -38,6 +39,38 @@ export class QuizzesService {
       formateur: formateurId,
       status: QuizStatus.BROUILLON,
     });
+  }
+
+  async createDraftWithQuestions(
+    userId: string,
+    role: string,
+    classId: string,
+    quiz: CreateQuizDto,
+    questions: CreateQuestionDto[],
+  ) {
+    questions.forEach(validateQuestion);
+    const draft = await this.create(userId, role, classId, quiz);
+    try {
+      const saved = await this.questionModel.insertMany(
+        questions.map((question) => ({
+          statement: question.statement,
+          type: question.type,
+          points: question.points,
+          options: question.options,
+          gradingInstructions: question.gradingInstructions,
+          quiz: draft._id,
+        })),
+      );
+      return Object.assign(draft.toObject(), { questions: saved });
+    } catch (error) {
+      // MongoDB local peut fonctionner sans transactions.
+      await this.questionModel.deleteMany({ quiz: draft._id });
+      await this.quizModel.deleteOne({
+        _id: draft._id,
+        status: QuizStatus.BROUILLON,
+      });
+      throw error;
+    }
   }
 
   async listForClass(userId: string, role: string, classId: string) {
