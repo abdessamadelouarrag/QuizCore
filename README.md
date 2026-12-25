@@ -27,16 +27,17 @@ Si le dépôt est déjà ouvert, exécuter uniquement `npm ci` à la racine.
 Pour une **première installation**, cette commande crée `.env` à partir de [`.env.example`](.env.example) et ajoute une clé JWT aléatoire. Elle refuse d’écraser un fichier existant.
 
 ```bash
-node -e "const fs = require('node:fs'); const key = require('node:crypto').randomBytes(32).toString('hex'); fs.writeFileSync('.env', fs.readFileSync('.env.example', 'utf8').trimEnd() + '\nJWT_SECRET=' + key + '\n', { flag: 'wx' })"
+node -e "const fs = require('node:fs'); const key = require('node:crypto').randomBytes(32).toString('hex'); fs.writeFileSync('.env', fs.readFileSync('.env.example', 'utf8').replace('JWT_SECRET=', 'JWT_SECRET=' + key), { flag: 'wx' })"
 ```
 
-Si `.env` existe déjà, vérifier les trois variables ci-dessous. Le modèle fourni contient uniquement `PORT` et `MONGO_URI`.
+Si `.env` existe déjà, vérifier les variables ci-dessous.
 
 | Variable | Valeur locale ou usage |
 | --- | --- |
 | `PORT` | `3000` par défaut |
 | `MONGO_URI` | `mongodb://127.0.0.1:27017/quizcore` |
 | `JWT_SECRET` | Clé secrète utilisée pour signer et vérifier les jetons. Obligatoire au démarrage. |
+| `GROQ_API_KEY` | Facultative. Clé Groq pour générer un quiz ou suggérer une note. |
 
 Garder les valeurs confidentielles dans `.env`, ignoré par Git. Une modification de `JWT_SECRET` invalide les jetons précédents.
 
@@ -49,6 +50,20 @@ npm run start:dev
 ```
 
 L’API écoute par défaut sur `http://localhost:3000`. Pour vérifier le démarrage, envoyer `GET /classes` sans jeton. La réponse attendue est **401 Unauthorized**. La racine `GET /` renvoie **404**.
+
+## Démarrage rapide avec Swagger
+
+Ouvrir [Swagger UI](http://localhost:3000/docs) ou importer [OpenAPI](http://localhost:3000/docs-json) dans Postman. Exécuter `POST /auth/login`, puis coller uniquement la valeur de `token` dans **Authorize**. Vérifier le rôle avec `GET /auth/me`. Pour se déconnecter, supprimer le jeton côté client. Un JWT déjà émis reste valide pendant sa durée de vie.
+
+Sur **une base locale de démonstration** avec un serveur accessible uniquement en local, lancer `npm run seed` avant de démarrer le serveur. Le script compile et crée des comptes de test avec le mot de passe commun `Demo-Quiz-2026`. Il ne vide aucune collection et s’arrête si une adresse de démonstration existe déjà.
+
+| Compte local | Point de départ |
+| --- | --- |
+| `sara@quizcore.test` | Formatrice propriétaire du quiz publié |
+| `omar@quizcore.test` | Membre, prêt pour l’étape 4 ci-dessous |
+| `lina@quizcore.test` | Invitation en attente à accepter ou refuser |
+
+Les identifiants s’affichent dans le terminal. On peut aussi les retrouver avec `GET /classes`, puis `GET /classes/:classId/quizzes`. Le parcours suivant permet de tout créer manuellement avec deux autres comptes.
 
 ## Démonstration Postman
 
@@ -203,9 +218,10 @@ Les chemins sont relatifs à l’URL de base. Remplacer les paramètres commenç
 | --- | --- | --- |
 | POST | `/auth/register` | Public. Créer un compte avec un e-mail unique et un mot de passe de 6 caractères minimum |
 | POST | `/auth/login` | Public. Obtenir un JWT |
+| GET | `/auth/me` | Profil courant sans mot de passe |
 | POST | `/classes` | Formateur. Créer une classe |
 | GET | `/classes` | Lister ses classes comme propriétaire ou membre |
-| GET | `/classes/:id` | Propriétaire ou membre. Consulter la classe et ses membres |
+| GET | `/classes/:id` | Propriétaire ou membre. Liste des membres réservée au propriétaire |
 | PATCH | `/classes/:id` | Propriétaire. Modifier le nom ou la description |
 | POST | `/classes/:classId/invitations` | Propriétaire. Inviter un apprenant existant par son e-mail |
 | GET | `/classes/:classId/invitations` | Propriétaire. Consulter les invitations envoyées et leurs statuts |
@@ -246,6 +262,25 @@ Chaque question vaut au moins 0,01 point. Un QCM contient au moins deux proposit
 
 Un quiz composé uniquement de QCM est corrigé dès la soumission. Pour un quiz mixte, le pourcentage est calculé après la dernière correction, en divisant le total obtenu par le total possible puis en multipliant par 100.
 
+### Assistance IA du formateur
+
+**POST /ai/generate-quiz** prend le corps suivant. Remplacer la variable Postman par un identifiant de classe du formateur pour enregistrer le brouillon. Supprimer le champ classId pour obtenir un aperçu. La publication reste manuelle.
+
+```json
+{
+  "theme": "Les bases de NestJS",
+  "numberOfQuestions": 3,
+  "type": "mixed",
+  "classId": "{{classId}}"
+}
+```
+
+Choisir de 1 à 20 questions et un type parmi `single`, `multiple`, `explain`, `mixed`. Le modèle Groq `openai/gpt-oss-20b` reçoit le thème. Les QCM générés ont quatre propositions et les questions valent de 1 à 5 points. Vérifier leur exactitude avant publication.
+
+**POST /ai/quizzes/:quizId/attempts/:attemptId/questions/:questionId/suggest-grade** ne prend aucun corps. Cette action envoie à Groq la question, le barème, les consignes et le texte de la réponse libre. Utiliser uniquement des copies autorisées et anonymisées. Relire la suggestion, modifier éventuellement `score` et `comment`, puis envoyer ces champs à la route PATCH de correction. La suggestion seule ne change aucune note.
+
+Une clé absente donne 503 sur les routes IA. Un échec Groq ou une réponse invalide donne 502. Le parcours manuel reste disponible.
+
 ## Architecture
 
 [`main.ts`](src/main.ts) configure le serveur et le `ValidationPipe` global. [`AppModule`](src/app.module.ts) connecte MongoDB et charge les modules. Pour une route protégée, le [guard JWT](src/auth/guards/jwt-auth.guard.ts) identifie l’utilisateur. Le contrôleur reçoit les données validées, puis le service vérifie les droits et applique les règles métier.
@@ -257,6 +292,7 @@ Un quiz composé uniquement de QCM est corrigé dès la soumission. Pour un quiz
 | [Classes](src/classes/) | Propriété des classes et liste des membres |
 | [Invitations](src/invitations/) | Demandes internes et ajout des membres après acceptation |
 | [Quizzes](src/quizzes/) | Cycle de vie des quiz, questions, tentatives et correction |
+| [AI](src/ai/) | Génération et aide à la correction via Groq |
 
 Les questions et les tentatives ont leurs propres collections MongoDB. Les options sont intégrées à chaque question et les réponses à chaque tentative.
 
@@ -345,7 +381,7 @@ classDiagram
 | `npm test` | Lancer les tests unitaires Vitest |
 | `npm run test:e2e` | Lancer la suite d’intégration |
 
-La suite de tests nécessite encore des ajustements. Le [test d’intégration initial](test/app.e2e-spec.ts) attend toujours « Hello World! » sur la route racine supprimée.
+Les tests HTTP utilisent MongoDB local sur le port 27017 dans une base temporaire au nom aléatoire, supprimée après le test. Groq est simulé.
 
 ## Dépannage
 
