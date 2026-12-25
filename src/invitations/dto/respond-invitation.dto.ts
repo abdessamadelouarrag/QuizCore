@@ -1,3 +1,4 @@
+import { ApiProperty } from '@nestjs/swagger';
 import { IsEnum } from 'class-validator';
 
 export enum InvitationDecision {
@@ -7,5 +8,6 @@ export enum InvitationDecision {
 
 export class RespondInvitationDto {
   @IsEnum(InvitationDecision)
+  @ApiProperty({ enum: InvitationDecision })
   decision: InvitationDecision;
 }

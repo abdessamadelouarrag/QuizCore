@@ -1,3 +1,4 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMinSize,
@@ -12,16 +13,19 @@ import {
 
 export class SubmittedAnswerDto {
   @IsMongoId()
+  @ApiProperty({})
   questionId: string;
 
   @ValidateIf((_, value) => value !== undefined)
   @IsArray()
   @IsMongoId({ each: true })
+  @ApiPropertyOptional({ type: [String] })
   selectedOptionIds?: string[];
 
   @ValidateIf((_, value) => value !== undefined)
   @IsString()
   @Matches(/\S/)
+  @ApiPropertyOptional({ example: 'Le contrôleur reçoit la requête.' })
   text?: string;
 }
 
@@ -31,5 +35,6 @@ export class SubmitAttemptDto {
   @IsObject({ each: true })
   @ValidateNested({ each: true })
   @Type(() => SubmittedAnswerDto)
+  @ApiProperty({ type: [SubmittedAnswerDto] })
   answers: SubmittedAnswerDto[];
 }
