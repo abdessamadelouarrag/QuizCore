@@ -5,6 +5,7 @@ import { Test } from '@nestjs/testing';
 import { GroqService } from './groq.service.js';
 import { ClassesService } from '../classes/classes.service.js';
 import { QuizzesService } from '../quizzes/quizzes.service.js';
+import { AttemptsService } from '../quizzes/attempts.service.js';
 
 const ask = vi.fn();
 const save = vi.fn();
@@ -31,6 +32,15 @@ beforeEach(async () => {
       { provide: GroqService, useValue: { ask } },
       { provide: ClassesService, useValue: { findOwned: owned } },
       { provide: QuizzesService, useValue: { createDraftWithQuestions: save } },
+      {
+        provide: AttemptsService,
+        useValue: {
+          getAnswerToGrade: async () => ({
+            question,
+            answer: { text: 'Test' },
+          }),
+        },
+      },
     ],
   }).compile();
   service = module.get(AiService);
@@ -61,4 +71,10 @@ it.each([
     service.generateQuiz(user, { ...input, classId: 'class' }),
   ).rejects.toThrow(BadGatewayException);
   expect(save).not.toHaveBeenCalled();
+});
+it('checks the maximum grade', async () => {
+  ask.mockResolvedValue({ score: 4, comment: 'Test' });
+  await expect(service.suggestGrade(user, 'q', 'a', 'id')).rejects.toThrow(
+    BadGatewayException,
+  );
 });

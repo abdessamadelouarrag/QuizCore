@@ -10,6 +10,8 @@ import type { AuthenticatedUser } from '../auth/guards/jwt-auth.guard.js';
 import { Role } from '../users/enums/role.enum.js';
 import { ClassesService } from '../classes/classes.service.js';
 import { QuizzesService } from '../quizzes/quizzes.service.js';
+import { AttemptsService } from '../quizzes/attempts.service.js';
+import { GradeAnswerDto } from '../quizzes/dto/grade-answer.dto.js';
 import { validateQuestion } from '../quizzes/validate-question.js';
 import { QuestionType } from '../quizzes/schemas/question.schema.js';
 import { GroqService } from './groq.service.js';
@@ -24,6 +26,7 @@ export class AiService {
     private readonly groq: GroqService,
     private readonly classes: ClassesService,
     private readonly quizzes: QuizzesService,
+    private readonly attempts: AttemptsService,
   ) {}
 
   async generateQuiz(user: AuthenticatedUser, dto: GenerateQuizDto) {
@@ -87,5 +90,42 @@ export class AiService {
       (explainCount === 0 || explainCount === statements.size)
     )
       throw new BadGatewayException('Expected both QCM and explain');
+  }
+
+  async suggestGrade(
+    user: AuthenticatedUser,
+    quizId: string,
+    attemptId: string,
+    questionId: string,
+  ) {
+    const { question, answer } = await this.attempts.getAnswerToGrade(
+      user.sub,
+      user.role,
+      quizId,
+      attemptId,
+      questionId,
+    );
+    const copy = {
+      statement: question.statement,
+      instructions: question.gradingInstructions,
+      maximum: question.points,
+      text: answer.text,
+    };
+    const data = await this.groq.ask(
+      `Évalue cette réponse libre. Retourne uniquement un objet JSON avec score (nombre de 0 à maximum) et comment (retour pédagogique en français). Copie à évaluer : ${JSON.stringify(copy)}`,
+    );
+    const suggestion = plainToInstance(GradeAnswerDto, data);
+    const errors = await validate(suggestion, {
+      whitelist: true,
+      forbidNonWhitelisted: true,
+    });
+    if (
+      errors.length ||
+      !suggestion.comment?.trim() ||
+      suggestion.score > question.points
+    )
+      throw new BadGatewayException('Invalid grade suggestion');
+    // Le formateur doit encore confirmer la note via PATCH .../grade.
+    return suggestion;
   }
 }

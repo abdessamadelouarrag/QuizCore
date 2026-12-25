@@ -25,6 +25,6 @@ import { AttemptsService } from './attempts.service.js';
   ],
   controllers: [QuizzesController, QuestionsController, AttemptsController],
   providers: [QuizzesService, QuestionsService, AttemptsService, JwtAuthGuard],
-  exports: [QuizzesService],
+  exports: [QuizzesService, AttemptsService],
 })
 export class QuizzesModule {}

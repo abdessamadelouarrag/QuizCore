@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { isValidObjectId, Types, type Model } from 'mongoose';
+import { isValidObjectId, type Model } from 'mongoose';
 import { ClassesService } from '../classes/classes.service.js';
 import { Role } from '../users/enums/role.enum.js';
 import { GradeAnswerDto } from './dto/grade-answer.dto.js';
@@ -36,13 +36,12 @@ export class AttemptsService {
     const quiz = await this.quizModel.findById(quizId).exec();
     if (!quiz || quiz.status !== QuizStatus.PUBLIE)
       throw new NotFoundException('Published quiz not found');
-    await this.classesService.findOne(
-      studentId,
-      role,
-      quiz.classroom.toString(),
-    );
+    await this.classesService.findOne(studentId, role, quiz.classroom);
 
-    const questions = await this.questionModel.find({ quiz: quiz._id }).exec();
+    const questions = await this.questionModel
+      .find({ quiz: quiz._id })
+      .sort({ createdAt: 1, _id: 1 })
+      .exec();
     if (questions.length === 0 || dto.answers.length !== questions.length) {
       throw new BadRequestException('Answer every question exactly once');
     }
@@ -64,12 +63,14 @@ export class AttemptsService {
         throw new BadRequestException('Answer every question exactly once');
       maximumScore += question.points;
       if (question.type === QuestionType.EXPLAIN) {
-        if (!submitted.text?.trim())
+        if (submitted.selectedOptionIds?.length || !submitted.text?.trim())
           throw new BadRequestException('Explain answer cannot be empty');
         pending = true;
         return { question: question._id, text: submitted.text.trim() };
       }
 
+      if (submitted.text !== undefined)
+        throw new BadRequestException('QCM expects option IDs only');
       const selected = submitted.selectedOptionIds ?? [];
       if (selected.length === 0 || new Set(selected).size !== selected.length) {
         throw new BadRequestException('Select valid options for every QCM');
@@ -79,10 +80,7 @@ export class AttemptsService {
           'Single-choice questions accept one option',
         );
       }
-      const options = question.options as Array<{
-        _id: Types.ObjectId;
-        isCorrect: boolean;
-      }>;
+      const options = question.options;
       const optionIds = new Set(options.map((option) => option._id.toString()));
       if (selected.some((id) => !optionIds.has(id)))
         throw new BadRequestException('Unknown QCM option');
@@ -129,13 +127,12 @@ export class AttemptsService {
       .exec();
   }
 
-  async grade(
+  async getAnswerToGrade(
     formateurId: string,
     role: string,
     quizId: string,
     attemptId: string,
     questionId: string,
-    dto: GradeAnswerDto,
   ) {
     this.requireRole(role, Role.FORMATEUR);
     const quiz = await this.ownedQuiz(formateurId, quizId);
@@ -150,8 +147,6 @@ export class AttemptsService {
       .exec();
     if (!question || question.type !== QuestionType.EXPLAIN)
       throw new NotFoundException('Explain question not found');
-    if (!Number.isFinite(dto.score) || dto.score > question.points)
-      throw new BadRequestException('Score is outside the question barème');
     const answer = attempt.answers.find(
       (item) => item.question.toString() === questionId,
     );
@@ -159,33 +154,47 @@ export class AttemptsService {
       throw new NotFoundException('Submitted answer not found');
     if (answer.score !== undefined)
       throw new ConflictException('This answer was already graded');
+    return { attempt, question, answer };
+  }
+
+  async grade(
+    formateurId: string,
+    role: string,
+    quizId: string,
+    attemptId: string,
+    questionId: string,
+    dto: GradeAnswerDto,
+  ) {
+    const { attempt, question, answer } = await this.getAnswerToGrade(
+      formateurId,
+      role,
+      quizId,
+      attemptId,
+      questionId,
+    );
+    if (
+      !Number.isFinite(dto.score) ||
+      dto.score < 0 ||
+      dto.score > question.points
+    )
+      throw new BadRequestException('Score outside the allowed range');
     answer.score = dto.score;
     answer.comment = dto.comment;
-    const explainQuestions = await this.questionModel
-      .find({ quiz: quiz._id, type: QuestionType.EXPLAIN })
-      .select('_id')
-      .exec();
-    const explainIds = new Set(
-      explainQuestions.map((item) => item._id.toString()),
-    );
-    const allGraded = attempt.answers
-      .filter((item) => explainIds.has(item.question.toString()))
-      .every((item) => item.score !== undefined);
-    if (allGraded) {
+    if (attempt.answers.every((item) => item.score !== undefined)) {
       attempt.status = AttemptStatus.FINAL;
       attempt.totalScore = attempt.answers.reduce(
-        (total, item) => total + (item.score ?? 0),
+        (sum, item) => sum + (item.score ?? 0),
         0,
       );
-      attempt.maximumScore = (
-        await this.questionModel
-          .find({ quiz: quiz._id })
-          .select('points')
-          .exec()
-      ).reduce((total, item) => total + item.points, 0);
       attempt.percentage = (attempt.totalScore / attempt.maximumScore) * 100;
     }
-    await attempt.save();
+    try {
+      await attempt.save();
+    } catch (error) {
+      if (error instanceof Error && error.name === 'VersionError')
+        throw new ConflictException('Reload this attempt before grading');
+      throw error;
+    }
     return attempt;
   }
 
@@ -193,7 +202,7 @@ export class AttemptsService {
     this.requireRole(role, Role.APPRENANT);
     return this.attemptModel
       .find({
-        student: new Types.ObjectId(studentId),
+        student: studentId,
         status: AttemptStatus.FINAL,
       })
       .populate('quiz', 'title description')

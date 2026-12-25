@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
+import { HydratedDocument, Types, Schema as MongoSchema } from 'mongoose';
 
 export enum AttemptStatus {
   PENDING = 'pending_grading',
@@ -8,7 +8,7 @@ export enum AttemptStatus {
 
 @Schema({ _id: false })
 export class AttemptAnswer {
-  @Prop({ type: Types.ObjectId, ref: 'Question', required: true })
+  @Prop({ type: MongoSchema.Types.ObjectId, ref: 'Question', required: true })
   question: Types.ObjectId;
 
   @Prop({ type: [{ type: Types.ObjectId }], default: [] })
@@ -26,13 +26,18 @@ export class AttemptAnswer {
 
 export const AttemptAnswerSchema = SchemaFactory.createForClass(AttemptAnswer);
 
-@Schema({ timestamps: true })
+@Schema({ timestamps: true, optimisticConcurrency: true })
 export class Attempt {
-  @Prop({ type: Types.ObjectId, ref: 'Quiz', required: true, index: true })
+  @Prop({
+    type: MongoSchema.Types.ObjectId,
+    ref: 'Quiz',
+    required: true,
+    index: true,
+  })
   quiz: Types.ObjectId;
 
-  @Prop({ type: Types.ObjectId, ref: 'User', required: true, index: true })
-  student: Types.ObjectId;
+  @Prop({ type: String, ref: 'User', required: true, index: true })
+  student: string;
 
   @Prop({
     type: String,
@@ -48,8 +53,8 @@ export class Attempt {
   @Prop({ min: 0 })
   totalScore?: number;
 
-  @Prop({ min: 0 })
-  maximumScore?: number;
+  @Prop({ min: 0, required: true })
+  maximumScore: number;
 
   @Prop({ min: 0, max: 100 })
   percentage?: number;
