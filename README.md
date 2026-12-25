@@ -261,19 +261,77 @@ Un quiz composé uniquement de QCM est corrigé dès la soumission. Pour un quiz
 Les questions et les tentatives ont leurs propres collections MongoDB. Les options sont intégrées à chaque question et les réponses à chaque tentative.
 
 ```mermaid
-erDiagram
-    User ||--o{ Classroom : enseigne
-    User }o--o{ Classroom : rejoint
-    Classroom ||--o{ Invitation : concerne
-    User ||--o{ Invitation : recoit
-    Classroom ||--o{ Quiz : contient
-    User ||--o{ Quiz : cree
-    Quiz ||--o{ Question : regroupe
-    Question ||--o{ QuestionOption : propose
-    Quiz ||--o{ Attempt : donne_lieu_a
-    User ||--o{ Attempt : soumet
-    Attempt ||--|{ AttemptAnswer : contient
-    Question ||--o{ AttemptAnswer : concerne
+classDiagram
+    class User {
+      ObjectId _id
+      string name
+      string email
+      string password
+      Role role
+    }
+    class Classroom {
+      ObjectId _id
+      string name
+      string description
+      string code
+      string formateur
+      ObjectId[] members
+    }
+    class Invitation {
+      ObjectId _id
+      ObjectId classroom
+      ObjectId student
+      InvitationStatus status
+    }
+    class Quiz {
+      ObjectId _id
+      string classroom
+      string formateur
+      string title
+      string description
+      QuizStatus status
+    }
+    class Question {
+      ObjectId _id
+      ObjectId quiz
+      string statement
+      QuestionType type
+      number points
+      string gradingInstructions
+    }
+    class QuestionOption {
+      ObjectId _id
+      string text
+      boolean isCorrect
+    }
+    class Attempt {
+      ObjectId _id
+      ObjectId quiz
+      string student
+      AttemptStatus status
+      number totalScore
+      number maximumScore
+      number percentage
+    }
+    class AttemptAnswer {
+      ObjectId question
+      ObjectId[] selectedOptionIds
+      string text
+      number score
+      string comment
+    }
+    User "1" -- "0..*" Classroom : enseigne
+    User "0..*" -- "0..*" Classroom : rejoint
+    Classroom "1" -- "0..*" Invitation : concerne
+    User "1" -- "0..*" Invitation : reçoit
+    Classroom "1" -- "0..*" Quiz : contient
+    User "1" -- "0..*" Quiz : crée
+    Quiz "1" -- "0..*" Question : regroupe
+    Question "1" *-- "0..*" QuestionOption : options
+    Quiz "1" -- "0..*" Attempt : évalue
+    User "1" -- "0..*" Attempt : soumet
+    Attempt "1" *-- "1..*" AttemptAnswer : answers
+    Question "1" -- "0..*" AttemptAnswer : concerne
 ```
 
 ## Commandes de développement
