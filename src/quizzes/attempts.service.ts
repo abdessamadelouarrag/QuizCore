@@ -1,0 +1,126 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { isValidObjectId, Types, type Model } from 'mongoose';
+import { ClassesService } from '../classes/classes.service.js';
+import { Role } from '../users/enums/role.enum.js';
+import { SubmitAttemptDto } from './dto/submit-attempt.dto.js';
+import { Attempt, AttemptStatus } from './schemas/attempt.schema.js';
+import { Question, QuestionType } from './schemas/question.schema.js';
+import { Quiz } from './schemas/quiz.schema.js';
+import { QuizStatus } from './enum/status.enum.js';
+
+@Injectable()
+export class AttemptsService {
+  constructor(
+    @InjectModel(Attempt.name) private readonly attemptModel: Model<Attempt>,
+    @InjectModel(Quiz.name) private readonly quizModel: Model<Quiz>,
+    @InjectModel(Question.name) private readonly questionModel: Model<Question>,
+    private readonly classesService: ClassesService,
+  ) {}
+
+  async submit(
+    studentId: string,
+    role: string,
+    quizId: string,
+    dto: SubmitAttemptDto,
+  ) {
+    this.requireRole(role, Role.APPRENANT);
+    if (!isValidObjectId(quizId)) throw new NotFoundException('Quiz not found');
+    const quiz = await this.quizModel.findById(quizId).exec();
+    if (!quiz || quiz.status !== QuizStatus.PUBLIE)
+      throw new NotFoundException('Published quiz not found');
+    await this.classesService.findOne(
+      studentId,
+      role,
+      quiz.classroom.toString(),
+    );
+
+    const questions = await this.questionModel.find({ quiz: quiz._id }).exec();
+    if (questions.length === 0 || dto.answers.length !== questions.length) {
+      throw new BadRequestException('Answer every question exactly once');
+    }
+    const submittedIds = dto.answers.map((answer) => answer.questionId);
+    if (new Set(submittedIds).size !== submittedIds.length) {
+      throw new BadRequestException(
+        'Each question must be answered exactly once',
+      );
+    }
+
+    let maximumScore = 0;
+    const answers = questions.map((question) => {
+      const submitted = dto.answers.find(
+        (answer) => answer.questionId === question._id.toString(),
+      );
+      if (!submitted)
+        throw new BadRequestException('Answer every question exactly once');
+      maximumScore += question.points;
+      if (question.type === QuestionType.EXPLAIN) {
+        if (!submitted.text?.trim())
+          throw new BadRequestException('Explain answer cannot be empty');
+        return { question: question._id, text: submitted.text.trim() };
+      }
+
+      const selected = submitted.selectedOptionIds ?? [];
+      if (selected.length === 0 || new Set(selected).size !== selected.length) {
+        throw new BadRequestException('Select valid options for every QCM');
+      }
+      if (question.type === QuestionType.SINGLE && selected.length !== 1) {
+        throw new BadRequestException(
+          'Single-choice questions accept one option',
+        );
+      }
+      const options = question.options as Array<{
+        _id: Types.ObjectId;
+        isCorrect: boolean;
+      }>;
+      const optionIds = new Set(options.map((option) => option._id.toString()));
+      if (selected.some((id) => !optionIds.has(id)))
+        throw new BadRequestException('Unknown QCM option');
+      return { question: question._id, selectedOptionIds: selected };
+    });
+
+    try {
+      return await this.attemptModel.create({
+        quiz: quiz._id,
+        student: studentId,
+        status: AttemptStatus.PENDING,
+        answers,
+        maximumScore,
+      });
+    } catch (error) {
+      if ((error as { code?: number }).code === 11000)
+        throw new ConflictException('Only one attempt is allowed per quiz');
+      throw error;
+    }
+  }
+
+  async listForQuiz(formateurId: string, role: string, quizId: string) {
+    this.requireRole(role, Role.FORMATEUR);
+    const quiz = await this.ownedQuiz(formateurId, quizId);
+    return this.attemptModel
+      .find({ quiz: quiz._id })
+      .populate('student', 'name email')
+      .sort({ createdAt: -1 })
+      .exec();
+  }
+
+  private async ownedQuiz(formateurId: string, quizId: string) {
+    if (!isValidObjectId(quizId)) throw new NotFoundException('Quiz not found');
+    const quiz = await this.quizModel
+      .findOne({ _id: quizId, formateur: formateurId })
+      .exec();
+    if (!quiz) throw new NotFoundException('Quiz not found');
+    return quiz;
+  }
+
+  private requireRole(actual: string, expected: Role) {
+    if (actual !== expected)
+      throw new ForbiddenException('Role is not allowed for this action');
+  }
+}

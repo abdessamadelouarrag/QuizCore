@@ -6,9 +6,12 @@ import { ClassesModule } from '../classes/classes.module.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { Question, QuestionSchema } from './schemas/question.schema.js';
+import { Attempt, AttemptSchema } from './schemas/attempt.schema.js';
 import { QuizzesController } from './quizzes.controller.js';
 import { QuestionsController } from './questions.controller.js';
+import { AttemptsController } from './attempts.controller.js';
 import { QuestionsService } from './questions.service.js';
+import { AttemptsService } from './attempts.service.js';
 
 @Module({
   imports: [
@@ -17,10 +20,11 @@ import { QuestionsService } from './questions.service.js';
     MongooseModule.forFeature([
       { name: Quiz.name, schema: QuizSchema },
       { name: Question.name, schema: QuestionSchema },
+      { name: Attempt.name, schema: AttemptSchema },
     ]),
   ],
-  controllers: [QuizzesController, QuestionsController],
-  providers: [QuizzesService, QuestionsService, JwtAuthGuard],
+  controllers: [QuizzesController, QuestionsController, AttemptsController],
+  providers: [QuizzesService, QuestionsService, AttemptsService, JwtAuthGuard],
   exports: [QuizzesService],
 })
 export class QuizzesModule {}
