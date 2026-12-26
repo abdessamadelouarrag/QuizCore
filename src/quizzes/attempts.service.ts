@@ -9,6 +9,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { isValidObjectId, Types, type Model } from 'mongoose';
 import { ClassesService } from '../classes/classes.service.js';
 import { Role } from '../users/enums/role.enum.js';
+import { GradeAnswerDto } from './dto/grade-answer.dto.js';
 import { SubmitAttemptDto } from './dto/submit-attempt.dto.js';
 import { Attempt, AttemptStatus } from './schemas/attempt.schema.js';
 import { Question, QuestionType } from './schemas/question.schema.js';
@@ -124,6 +125,78 @@ export class AttemptsService {
     return this.attemptModel
       .find({ quiz: quiz._id })
       .populate('student', 'name email')
+      .sort({ createdAt: -1 })
+      .exec();
+  }
+
+  async grade(
+    formateurId: string,
+    role: string,
+    quizId: string,
+    attemptId: string,
+    questionId: string,
+    dto: GradeAnswerDto,
+  ) {
+    this.requireRole(role, Role.FORMATEUR);
+    const quiz = await this.ownedQuiz(formateurId, quizId);
+    if (!isValidObjectId(attemptId) || !isValidObjectId(questionId))
+      throw new NotFoundException('Attempt or question not found');
+    const attempt = await this.attemptModel
+      .findOne({ _id: attemptId, quiz: quiz._id })
+      .exec();
+    if (!attempt) throw new NotFoundException('Attempt not found');
+    const question = await this.questionModel
+      .findOne({ _id: questionId, quiz: quiz._id })
+      .exec();
+    if (!question || question.type !== QuestionType.EXPLAIN)
+      throw new NotFoundException('Explain question not found');
+    if (!Number.isFinite(dto.score) || dto.score > question.points)
+      throw new BadRequestException('Score is outside the question barème');
+    const answer = attempt.answers.find(
+      (item) => item.question.toString() === questionId,
+    );
+    if (!answer || typeof answer.text !== 'string')
+      throw new NotFoundException('Submitted answer not found');
+    if (answer.score !== undefined)
+      throw new ConflictException('This answer was already graded');
+    answer.score = dto.score;
+    answer.comment = dto.comment;
+    const explainQuestions = await this.questionModel
+      .find({ quiz: quiz._id, type: QuestionType.EXPLAIN })
+      .select('_id')
+      .exec();
+    const explainIds = new Set(
+      explainQuestions.map((item) => item._id.toString()),
+    );
+    const allGraded = attempt.answers
+      .filter((item) => explainIds.has(item.question.toString()))
+      .every((item) => item.score !== undefined);
+    if (allGraded) {
+      attempt.status = AttemptStatus.FINAL;
+      attempt.totalScore = attempt.answers.reduce(
+        (total, item) => total + (item.score ?? 0),
+        0,
+      );
+      attempt.maximumScore = (
+        await this.questionModel
+          .find({ quiz: quiz._id })
+          .select('points')
+          .exec()
+      ).reduce((total, item) => total + item.points, 0);
+      attempt.percentage = (attempt.totalScore / attempt.maximumScore) * 100;
+    }
+    await attempt.save();
+    return attempt;
+  }
+
+  async myResults(studentId: string, role: string) {
+    this.requireRole(role, Role.APPRENANT);
+    return this.attemptModel
+      .find({
+        student: new Types.ObjectId(studentId),
+        status: AttemptStatus.FINAL,
+      })
+      .populate('quiz', 'title description')
       .sort({ createdAt: -1 })
       .exec();
   }
