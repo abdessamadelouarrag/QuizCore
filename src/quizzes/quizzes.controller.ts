@@ -44,6 +44,11 @@ export class QuizzesController {
     );
   }
 
+  @Get('quizzes/:id')
+  getOne(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    return this.quizzesService.getForUser(req.user.sub, req.user.role, id);
+  }
+
   @Patch('quizzes/:id')
   update(
     @Req() req: AuthenticatedRequest,
@@ -51,5 +56,15 @@ export class QuizzesController {
     @Body() dto: UpdateQuizDto,
   ) {
     return this.quizzesService.update(req.user.sub, req.user.role, id, dto);
+  }
+
+  @Post('quizzes/:id/publish')
+  publish(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    return this.quizzesService.publish(req.user.sub, req.user.role, id);
+  }
+
+  @Post('quizzes/:id/close')
+  close(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    return this.quizzesService.close(req.user.sub, req.user.role, id);
   }
 }

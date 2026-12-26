@@ -11,12 +11,14 @@ import { Role } from '../users/enums/role.enum.js';
 import { CreateQuizDto } from './dto/create-quiz.dto.js';
 import { UpdateQuizDto } from './dto/update-quiz.dto.js';
 import { Quiz } from './schemas/quiz.schema.js';
+import { Question } from './schemas/question.schema.js';
 import { QuizStatus } from './enum/status.enum.js';
 
 @Injectable()
 export class QuizzesService {
   constructor(
     @InjectModel(Quiz.name) private readonly quizModel: Model<Quiz>,
+    @InjectModel(Question.name) private readonly questionModel: Model<Question>,
     private readonly classesService: ClassesService,
   ) {}
 
@@ -38,9 +40,20 @@ export class QuizzesService {
   }
 
   async listForClass(userId: string, role: string, classId: string) {
-    this.requireTeacher(role);
-    await this.classesService.findOwned(userId, classId);
-    return this.quizModel.find({ classroom: classId, formateur: userId }).sort({ createdAt: -1 }).exec();
+    if (role === Role.FORMATEUR) {
+      await this.classesService.findOwned(userId, classId);
+      return this.quizModel
+        .find({ classroom: classId, formateur: userId })
+        .sort({ createdAt: -1 })
+        .exec();
+    }
+    if (role !== Role.APPRENANT)
+      throw new ForbiddenException('Role is not allowed');
+    await this.classesService.findOne(userId, role, classId);
+    return this.quizModel
+      .find({ classroom: classId, status: QuizStatus.PUBLIE })
+      .sort({ createdAt: -1 })
+      .exec();
   }
 
   async update(
@@ -68,6 +81,30 @@ export class QuizzesService {
     return updated;
   }
 
+  async publish(formateurId: string, role: string, quizId: string) {
+    this.requireTeacher(role);
+    const quiz = await this.findOwned(formateurId, quizId);
+    this.requireDraft(quiz);
+    const questions = await this.questionModel.find({ quiz: quiz._id }).exec();
+    if (questions.length === 0)
+      throw new BadRequestException(
+        'Add at least one valid question before publishing',
+      );
+    return this.quizModel
+      .findByIdAndUpdate(quizId, { status: QuizStatus.PUBLIE }, { new: true })
+      .exec();
+  }
+
+  async close(formateurId: string, role: string, quizId: string) {
+    this.requireTeacher(role);
+    const quiz = await this.findOwned(formateurId, quizId);
+    if (quiz.status !== QuizStatus.PUBLIE)
+      throw new BadRequestException('Only a published quiz can be closed');
+    return this.quizModel
+      .findByIdAndUpdate(quizId, { status: QuizStatus.CLOTURE }, { new: true })
+      .exec();
+  }
+
   async findOwned(formateurId: string, quizId: string) {
     if (!isValidObjectId(quizId)) throw new NotFoundException('Quiz not found');
     const quiz = await this.quizModel
@@ -75,6 +112,46 @@ export class QuizzesService {
       .exec();
     if (!quiz) throw new NotFoundException('Quiz not found');
     return quiz;
+  }
+
+  async getForUser(userId: string, role: string, quizId: string) {
+    if (!isValidObjectId(quizId)) throw new NotFoundException('Quiz not found');
+    const quiz = await this.quizModel.findById(quizId).exec();
+    if (!quiz) throw new NotFoundException('Quiz not found');
+    let isOwner = false;
+    if (role === Role.FORMATEUR) {
+      isOwner = quiz.formateur.toString() === userId;
+      if (!isOwner) throw new NotFoundException('Quiz not found');
+    } else if (role === Role.APPRENANT) {
+      if (quiz.status !== QuizStatus.PUBLIE)
+        throw new NotFoundException('Quiz not found');
+      await this.classesService.findOne(
+        userId,
+        role,
+        quiz.classroom.toString(),
+      );
+    } else {
+      throw new ForbiddenException('Role is not allowed');
+    }
+    const questions = await this.questionModel
+      .find({ quiz: quiz._id })
+      .sort({ createdAt: 1 })
+      .lean()
+      .exec();
+    const questionViews = isOwner
+      ? questions
+      : questions.map((question) => ({
+          _id: question._id,
+          quiz: question.quiz,
+          statement: question.statement,
+          type: question.type,
+          points: question.points,
+          options: question.options.map((option) => ({
+            _id: option._id,
+            text: option.text,
+          })),
+        }));
+    return Object.assign(quiz.toObject(), { questions: questionViews });
   }
 
   private requireTeacher(role: string) {
