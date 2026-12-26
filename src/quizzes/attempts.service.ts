@@ -52,7 +52,9 @@ export class AttemptsService {
       );
     }
 
+    let score = 0;
     let maximumScore = 0;
+    let pending = false;
     const answers = questions.map((question) => {
       const submitted = dto.answers.find(
         (answer) => answer.questionId === question._id.toString(),
@@ -63,6 +65,7 @@ export class AttemptsService {
       if (question.type === QuestionType.EXPLAIN) {
         if (!submitted.text?.trim())
           throw new BadRequestException('Explain answer cannot be empty');
+        pending = true;
         return { question: question._id, text: submitted.text.trim() };
       }
 
@@ -82,16 +85,31 @@ export class AttemptsService {
       const optionIds = new Set(options.map((option) => option._id.toString()));
       if (selected.some((id) => !optionIds.has(id)))
         throw new BadRequestException('Unknown QCM option');
-      return { question: question._id, selectedOptionIds: selected };
+      const correct = options
+        .filter((option) => option.isCorrect)
+        .map((option) => option._id.toString());
+      const exact =
+        selected.length === correct.length &&
+        selected.every((id) => correct.includes(id));
+      const earned = exact ? question.points : 0;
+      score += earned;
+      return {
+        question: question._id,
+        selectedOptionIds: selected,
+        score: earned,
+      };
     });
 
     try {
       return await this.attemptModel.create({
         quiz: quiz._id,
         student: studentId,
-        status: AttemptStatus.PENDING,
+        status: pending ? AttemptStatus.PENDING : AttemptStatus.FINAL,
         answers,
         maximumScore,
+        ...(pending
+          ? {}
+          : { totalScore: score, percentage: (score / maximumScore) * 100 }),
       });
     } catch (error) {
       if ((error as { code?: number }).code === 11000)
